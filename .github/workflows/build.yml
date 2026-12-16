@@ -14,6 +14,7 @@ jobs:
         run: |
           mkdir -p app/src/main/assets app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}
           cp $ANDROID_HOME/platforms/android-34/android.jar app/src/main/assets/
+          cp "$(find $ANDROID_HOME/build-tools -name core-lambda-stubs.jar | sort -V | tail -1)" app/src/main/assets/stubs.jar
           B=https://github.com/ReVanced/aapt2/releases/download/v1.1.0
           curl -fL $B/aapt2-arm64-v8a -o app/src/main/jniLibs/arm64-v8a/libaapt2.so
           curl -fL $B/aapt2-armeabi-v7a -o app/src/main/jniLibs/armeabi-v7a/libaapt2.so

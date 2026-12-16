@@ -60,6 +60,9 @@ class Builder {
   File jar=new File(work,"android.jar");
   try(InputStream in=c.getAssets().open("android.jar"); OutputStream o=new FileOutputStream(jar)){copy(in,o);}
 
+  File stubs=new File(work,"stubs.jar");
+  try(InputStream in=c.getAssets().open("stubs.jar"); OutputStream o=new FileOutputStream(stubs)){copy(in,o);}
+
   String manifest=read(new File(main,"AndroidManifest.xml"));
   if(!Pattern.compile("<manifest[^>]*\\spackage=").matcher(manifest).find()){
    String ns=null;
@@ -89,14 +92,14 @@ class Builder {
 
   log.accept("٢/٤ ترجمة Java");
   File classes=new File(work,"classes"); classes.mkdirs();
-  List<String> ecj=new ArrayList<>(Arrays.asList("-1.8","-nowarn","-proc:none","-bootclasspath",jar.getPath(),"-d",classes.getPath()));
+  List<String> ecj=new ArrayList<>(Arrays.asList("-1.8","-nowarn","-proc:none","-bootclasspath",jar.getPath()+File.pathSeparator+stubs.getPath(),"-d",classes.getPath()));
   collect(new File(main,"java"),ecj); collect(gen,ecj);
   StringWriter err=new StringWriter(); PrintWriter pw=new PrintWriter(err);
   if(!BatchCompiler.compile(ecj.toArray(new String[0]),pw,pw,null)) throw new Exception("Java:\n"+err);
 
   log.accept("٣/٤ تحويل إلى DEX");
   File dex=new File(work,"dex"); dex.mkdirs();
-  D8Command.Builder d8=D8Command.builder().setMinApiLevel(21).addLibraryFiles(jar.toPath()).setOutput(dex.toPath(),OutputMode.DexIndexed);
+  D8Command.Builder d8=D8Command.builder().setMinApiLevel(21).addLibraryFiles(jar.toPath(),stubs.toPath()).setOutput(dex.toPath(),OutputMode.DexIndexed);
   try(java.util.stream.Stream<Path> s=Files.walk(classes.toPath())){
    s.filter(p->p.toString().endsWith(".class")).forEach(d8::addProgramFiles);
   }
