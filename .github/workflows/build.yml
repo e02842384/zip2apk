@@ -40,9 +40,9 @@ jobs:
           curl -fL https://github.com/google/bundletool/releases/download/1.15.6/bundletool-all-1.15.6.jar -o bt.jar
           F=$(find app/build -name '*.aab' | head -1); java -jar bt.jar validate --bundle="$F" && java -jar bt.jar build-apks --bundle="$F" --output=out.apks
       - run: gradle assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Zip2APK.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Zip2APK.apk; touch screen.png; find app/build -name screen.png -exec cp {} screen.png \;
       - env: {GH_TOKEN: '${{ github.token }}'}
-        run: gh release create v1.0.${{ github.run_number }} Zip2APK.apk $(find app/build -name screen.png | head -1) --title "Zip2APK 1.0.${{ github.run_number }}" --notes "APK"
+        run: gh release create v1.0.${{ github.run_number }} Zip2APK.apk screen.png --title "Zip2APK 1.0.${{ github.run_number }}" --notes "APK"
       - if: failure()
         run: |
           M=$(cat app/build/outputs/androidTest-results/connected/*/*.xml app/build/outputs/androidTest-results/connected/*.xml 2>/dev/null | grep -A25 '<failure' | head -c 3000)
