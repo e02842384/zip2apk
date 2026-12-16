@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
   p.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
   ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.icon);logo.setBackground(round(Color.BLACK));logo.setPadding(dp(3),dp(3),dp(3),dp(3));p.addView(logo,new LinearLayout.LayoutParams(dp(72),dp(72)));
   text(p,"Zip2APK",34,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text(p,"حوّل مشروع أندرويد (Java / Kotlin + XML) إلى APK و AAB على موبايلك، من غير إنترنت",15,Color.LTGRAY);
+  text(p,"حوّل مشروع أندرويد (Java + XML) إلى APK و AAB على موبايلك، من غير إنترنت",15,Color.LTGRAY);
   zip=button(p,"اختيار ملف ZIP",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
   folder=button(p,"اختيار مجلد المشروع",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),2));
   start=button(p,"ابدأ التحويل",true,v->convert());start.setEnabled(false);start.setAlpha(0.4f);

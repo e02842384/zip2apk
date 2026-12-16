@@ -97,18 +97,7 @@ class Builder {
   List<String> java=new ArrayList<>(); boolean kotlin=false;
   for(String f:src){ if(f.endsWith(".java")) java.add(f); else kotlin=true; }
   String cp=jar.getPath()+File.pathSeparator+stubs.getPath();
-  File stdlib=new File(work,"stdlib.jar");
-  if(kotlin){
-   log.accept("ترجمة Kotlin (ممكن تاخد دقيقة)");
-   try(InputStream in=c.getAssets().open("stdlib.jar"); OutputStream o=new FileOutputStream(stdlib)){copy(in,o);}
-   cp+=File.pathSeparator+stdlib.getPath();
-   org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("L"); System.setProperty("idea.use.native.fs","false"); System.setProperty("idea.io.use.nio2","false");
-   List<String> k=new ArrayList<>(Arrays.asList("-no-jdk","-no-stdlib","-no-reflect","-jvm-target","1.8","-kotlin-home",work.getPath(),"-classpath",cp,"-d",classes.getPath()));
-   k.addAll(src);
-   ByteArrayOutputStream ko=new ByteArrayOutputStream();
-   org.jetbrains.kotlin.cli.common.ExitCode code=new org.jetbrains.kotlin.cli.jvm.K2JVMCompiler().exec(new PrintStream(ko),k.toArray(new String[0]));
-   if(code!=org.jetbrains.kotlin.cli.common.ExitCode.OK) throw new Exception("Kotlin:\n"+ko);
-  }
+  if(kotlin) throw new Exception("المشروع فيه Kotlin، ولسه مش مدعوم");
   if(!java.isEmpty()){
    List<String> ecj=new ArrayList<>(Arrays.asList("-1.8","-nowarn","-proc:none","-bootclasspath",jar.getPath()+File.pathSeparator+stubs.getPath(),"-classpath",classes.getPath()+File.pathSeparator+cp,"-d",classes.getPath()));
    ecj.addAll(java);
@@ -122,7 +111,6 @@ class Builder {
   try(java.util.stream.Stream<Path> s=Files.walk(classes.toPath())){
    s.filter(p->p.toString().endsWith(".class")).forEach(d8::addProgramFiles);
   }
-  if(kotlin) d8.addProgramFiles(stdlib.toPath());
   D8.run(d8.build());
 
   log.accept("٤/٤ التجميع والتوقيع");

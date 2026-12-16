@@ -10,7 +10,6 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class BuildTest {
  @Test public void calculator() throws Exception { run("calc.zip"); }
- @Test public void kotlinApp() throws Exception { run("kt.zip"); }
  void run(String zip) throws Exception {
   android.app.Instrumentation i=InstrumentationRegistry.getInstrumentation();
   File work=new File(i.getTargetContext().getCacheDir(),"t"), project=new File(work,"project");
