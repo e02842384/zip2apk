@@ -12,15 +12,28 @@ jobs:
         with: {gradle-version: '8.9'}
       - name: Fetch android.jar and aapt2
         run: |
-          mkdir -p app/src/main/assets app/src/main/jniLibs/{arm64-v8a,armeabi-v7a}
+          mkdir -p app/src/main/assets app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}
           cp $ANDROID_HOME/platforms/android-34/android.jar app/src/main/assets/
           B=https://github.com/ReVanced/aapt2/releases/download/v1.1.0
           curl -fL $B/aapt2-arm64-v8a -o app/src/main/jniLibs/arm64-v8a/libaapt2.so
           curl -fL $B/aapt2-armeabi-v7a -o app/src/main/jniLibs/armeabi-v7a/libaapt2.so
+          curl -fL $B/aapt2-x86_64 -o app/src/main/jniLibs/x86_64/libaapt2.so
           sha256sum -c <<EOF
           7e5ae2e1f62fc24cab14072555ffd0a1a7e1ce27e82cc1008967b835b6d8df5b  app/src/main/jniLibs/arm64-v8a/libaapt2.so
           466124dc6a412c39cb970a12ccaf2df054abf6f6e63e78690cd7b6e53263bd86  app/src/main/jniLibs/armeabi-v7a/libaapt2.so
+          46d2244c3c574979ecae452c8a32e0a25ac0184bfe29a3d805821e36401ecdcb  app/src/main/jniLibs/x86_64/libaapt2.so
           EOF
+          mkdir -p app/src/androidTest/assets && (cd samples && zip -qr ../app/src/androidTest/assets/calc.zip Calculator)
+          echo "${{ secrets.KEYSTORE }}" | base64 -d > app/key.p12
+          echo "KS_PASS=${{ secrets.KS_PASS }}" >> $GITHUB_ENV
+      - run: javac -d /tmp/o samples/Calculator/app/src/main/java/com/test/calc/Calc.java samples/CalcTest.java && java -cp /tmp/o CalcTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Convert and install the calculator on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with: {api-level: 34, arch: x86_64, script: gradle connectedDebugAndroidTest}
       - run: gradle assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk Zip2APK.apk
       - env: {GH_TOKEN: '${{ github.token }}'}

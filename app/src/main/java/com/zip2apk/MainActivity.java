@@ -13,7 +13,7 @@ import android.widget.*;
 import java.io.*;
 
 public class MainActivity extends Activity {
- TextView log; Button zip,folder,install; Uri result;
+ TextView log; Button zip,folder,install,start; Uri result,source; int mode; ProgressBar bar; TextView percent;
  int dp(int v){return (int)(v*getResources().getDisplayMetrics().density);}
  GradientDrawable round(int fill){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(18));g.setStroke(dp(1),Color.WHITE);return g;}
  TextView text(LinearLayout p,String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,0,0,dp(12));p.addView(t);return t;}
@@ -28,14 +28,24 @@ public class MainActivity extends Activity {
   p.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
   text(p,"Zip2APK",34,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
   text(p,"حوّل مشروع أندرويد (Java + XML) إلى APK على موبايلك، من غير إنترنت",15,Color.LTGRAY);
-  zip=button(p,"اختيار ملف ZIP",true,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
+  zip=button(p,"اختيار ملف ZIP",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
   folder=button(p,"اختيار مجلد المشروع",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),2));
+  start=button(p,"ابدأ التحويل",true,v->convert());start.setEnabled(false);start.setAlpha(0.4f);
+  percent=text(p,"0%",44,Color.WHITE);percent.setGravity(Gravity.CENTER);percent.setTypeface(Typeface.DEFAULT_BOLD);
+  bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+  GradientDrawable fill=new GradientDrawable();fill.setColor(Color.WHITE);fill.setCornerRadius(dp(8));
+  GradientDrawable track=new GradientDrawable();track.setColor(0xFF262626);track.setCornerRadius(dp(8));
+  android.graphics.drawable.LayerDrawable ld=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{track,new android.graphics.drawable.ClipDrawable(fill,Gravity.LEFT,1)});
+  ld.setId(0,android.R.id.background);ld.setId(1,android.R.id.progress);bar.setProgressDrawable(ld);
+  LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(14));bp.bottomMargin=dp(20);p.addView(bar,bp);
   install=button(p,"تثبيت التطبيق",true,v->startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(result,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
   install.setVisibility(View.GONE);
   log=text(p,"جاهز",13,Color.WHITE);log.setBackground(round(Color.BLACK));log.setPadding(dp(16),dp(16),dp(16),dp(16));log.setTextIsSelectable(true);
   ScrollView sv=new ScrollView(this);sv.setBackgroundColor(Color.BLACK);sv.addView(p);setContentView(sv);
  }
- void say(String s){runOnUiThread(()->log.append("\n"+s));}
+ void progress(int n){bar.setProgress(n,true);percent.setText(n+"%");}
+ void say(String s){runOnUiThread(()->{log.append("\n"+s);
+  int i="١٢٣٤✓".indexOf(s.charAt(0));if(i>=0)progress(new int[]{25,45,65,85,100}[i]);});}
  void copyTree(Uri tree,String id,File dir) throws Exception {
   dir.mkdirs();
   try(android.database.Cursor c=getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree,id),
@@ -50,7 +60,12 @@ public class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int req,int res,Intent data){
   if(res!=RESULT_OK||data==null)return;
-  Uri u=data.getData();
+  source=data.getData();mode=req;progress(0);install.setVisibility(View.GONE);
+  start.setEnabled(true);start.setAlpha(1f);
+  log.setText("تم اختيار: "+Uri.decode(source.getLastPathSegment())+"\nدوس ابدأ التحويل");
+ }
+ void convert(){
+  Uri u=source;int req=mode;progress(5);start.setEnabled(false);start.setAlpha(0.4f);
   zip.setEnabled(false);folder.setEnabled(false);install.setVisibility(View.GONE);log.setText("بدأ البناء...");
   new Thread(()->{
    File work=new File(getCacheDir(),"work");
@@ -66,7 +81,7 @@ public class MainActivity extends Activity {
     try(OutputStream o=getContentResolver().openOutputStream(result);InputStream in=new FileInputStream(apk)){Builder.copy(in,o);}
     say("✓ تم! الملف في التنزيلات");runOnUiThread(()->install.setVisibility(View.VISIBLE));
    }catch(Throwable e){say("✗ فشل: "+e.getMessage());}
-   runOnUiThread(()->{zip.setEnabled(true);folder.setEnabled(true);});
+   runOnUiThread(()->{zip.setEnabled(true);folder.setEnabled(true);start.setEnabled(true);start.setAlpha(1f);});
   }).start();
  }
 }
