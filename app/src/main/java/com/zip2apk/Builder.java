@@ -102,7 +102,7 @@ class Builder {
    log.accept("ترجمة Kotlin (ممكن تاخد دقيقة)");
    try(InputStream in=c.getAssets().open("stdlib.jar"); OutputStream o=new FileOutputStream(stdlib)){copy(in,o);}
    cp+=File.pathSeparator+stdlib.getPath();
-   System.setProperty("idea.use.native.fs","false"); System.setProperty("idea.io.use.nio2","false");
+   org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("L"); System.setProperty("idea.use.native.fs","false"); System.setProperty("idea.io.use.nio2","false");
    List<String> k=new ArrayList<>(Arrays.asList("-no-jdk","-no-stdlib","-no-reflect","-jvm-target","1.8","-kotlin-home",work.getPath(),"-classpath",cp,"-d",classes.getPath()));
    k.addAll(src);
    ByteArrayOutputStream ko=new ByteArrayOutputStream();

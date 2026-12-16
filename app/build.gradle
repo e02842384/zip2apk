@@ -8,6 +8,7 @@ android{
  lint{checkReleaseBuilds false}
 }
 dependencies{
+ implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:4.3'
  implementation 'org.jetbrains.kotlin:kotlin-compiler-embeddable:1.7.20'
  androidTestImplementation 'androidx.test:runner:1.5.2'
  androidTestImplementation 'androidx.test.ext:junit:1.1.5'
