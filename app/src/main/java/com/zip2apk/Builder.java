@@ -14,6 +14,7 @@ import java.util.zip.*;
 import org.eclipse.jdt.core.compiler.batch.BatchCompiler;
 
 class Builder {
+ File aab;
  final Context c; final Consumer<String> log;
  Builder(Context c, Consumer<String> log){this.c=c;this.log=log;}
 
@@ -34,14 +35,14 @@ class Builder {
  }
  static File findMain(File d){
   File m=new File(d,"AndroidManifest.xml");
-  if(m.exists() && (new File(d,"java").exists()||new File(d,"res").exists())) return d;
+  if(m.exists() && (new File(d,"java").exists()||new File(d,"kotlin").exists()||new File(d,"res").exists())) return d;
   File[] k=d.listFiles();
   if(k!=null) for(File x:k) if(x.isDirectory() && !x.getName().equals("build")){ File r=findMain(x); if(r!=null) return r; }
   return null;
  }
  static void collect(File d,List<String> out){
   File[] k=d.listFiles(); if(k==null) return;
-  for(File x:k){ if(x.isDirectory()) collect(x,out); else if(x.getName().endsWith(".java")) out.add(x.getPath()); }
+  for(File x:k){ if(x.isDirectory()) collect(x,out); else if(x.getName().endsWith(".java")||x.getName().endsWith(".kt")) out.add(x.getPath()); }
  }
  static String read(File f) throws IOException { return new String(Files.readAllBytes(f.toPath()),"UTF-8"); }
 
@@ -55,7 +56,6 @@ class Builder {
  File build(File project, File work) throws Exception {
   File main=findMain(project);
   if(main==null) throw new Exception("مش لاقي AndroidManifest.xml جنبه مجلد java أو res");
-  if(new File(main,"kotlin").exists()) throw new Exception("مشاريع Kotlin غير مدعومة، Java بس");
 
   File jar=new File(work,"android.jar");
   try(InputStream in=c.getAssets().open("android.jar"); OutputStream o=new FileOutputStream(jar)){copy(in,o);}
@@ -92,10 +92,29 @@ class Builder {
 
   log.accept("٢/٤ ترجمة Java");
   File classes=new File(work,"classes"); classes.mkdirs();
-  List<String> ecj=new ArrayList<>(Arrays.asList("-1.8","-nowarn","-proc:none","-bootclasspath",jar.getPath()+File.pathSeparator+stubs.getPath(),"-d",classes.getPath()));
-  collect(new File(main,"java"),ecj); collect(gen,ecj);
-  StringWriter err=new StringWriter(); PrintWriter pw=new PrintWriter(err);
-  if(!BatchCompiler.compile(ecj.toArray(new String[0]),pw,pw,null)) throw new Exception("Java:\n"+err);
+  List<String> src=new ArrayList<>();
+  collect(new File(main,"java"),src); collect(new File(main,"kotlin"),src); collect(gen,src);
+  List<String> java=new ArrayList<>(); boolean kotlin=false;
+  for(String f:src){ if(f.endsWith(".java")) java.add(f); else kotlin=true; }
+  String cp=jar.getPath()+File.pathSeparator+stubs.getPath();
+  File stdlib=new File(work,"stdlib.jar");
+  if(kotlin){
+   log.accept("ترجمة Kotlin (ممكن تاخد دقيقة)");
+   try(InputStream in=c.getAssets().open("stdlib.jar"); OutputStream o=new FileOutputStream(stdlib)){copy(in,o);}
+   cp+=File.pathSeparator+stdlib.getPath();
+   System.setProperty("idea.use.native.fs","false"); System.setProperty("idea.io.use.nio2","false");
+   List<String> k=new ArrayList<>(Arrays.asList("-no-jdk","-no-stdlib","-no-reflect","-jvm-target","1.8","-kotlin-home",work.getPath(),"-classpath",cp,"-d",classes.getPath()));
+   k.addAll(src);
+   ByteArrayOutputStream ko=new ByteArrayOutputStream();
+   org.jetbrains.kotlin.cli.common.ExitCode code=new org.jetbrains.kotlin.cli.jvm.K2JVMCompiler().exec(new PrintStream(ko),k.toArray(new String[0]));
+   if(code!=org.jetbrains.kotlin.cli.common.ExitCode.OK) throw new Exception("Kotlin:\n"+ko);
+  }
+  if(!java.isEmpty()){
+   List<String> ecj=new ArrayList<>(Arrays.asList("-1.8","-nowarn","-proc:none","-bootclasspath",jar.getPath()+File.pathSeparator+stubs.getPath(),"-classpath",classes.getPath()+File.pathSeparator+cp,"-d",classes.getPath()));
+   ecj.addAll(java);
+   StringWriter err=new StringWriter(); PrintWriter pw=new PrintWriter(err);
+   if(!BatchCompiler.compile(ecj.toArray(new String[0]),pw,pw,null)) throw new Exception("Java:\n"+err);
+  }
 
   log.accept("٣/٤ تحويل إلى DEX");
   File dex=new File(work,"dex"); dex.mkdirs();
@@ -103,6 +122,7 @@ class Builder {
   try(java.util.stream.Stream<Path> s=Files.walk(classes.toPath())){
    s.filter(p->p.toString().endsWith(".class")).forEach(d8::addProgramFiles);
   }
+  if(kotlin) d8.addProgramFiles(stdlib.toPath());
   D8.run(d8.build());
 
   log.accept("٤/٤ التجميع والتوقيع");
@@ -120,11 +140,26 @@ class Builder {
    }
    for(File d:dex.listFiles()){ out.putNextEntry(new ZipEntry(d.getName())); Files.copy(d.toPath(),out); out.closeEntry(); }
   }
-  sign(unsigned,signed);
+  sign(unsigned,signed,true);
+
+  log.accept("إنشاء ملف AAB");
+  File proto=new File(work,"proto.apk"), raw=new File(work,"unsigned.aab"); aab=new File(work,"app.aab");
+  link.set(link.indexOf("-o")+1,proto.getPath()); link.add(1,"--proto-format");
+  aapt(link.toArray(new String[0]));
+  try(ZipFile in=new ZipFile(proto); ZipOutputStream out=new ZipOutputStream(new FileOutputStream(raw))){
+   out.putNextEntry(new ZipEntry("BundleConfig.pb")); out.write(new byte[]{10,8,18,6,'1','.','1','5','.','6'});
+   for(ZipEntry e:Collections.list(in.entries())){
+    String n=e.getName();
+    out.putNextEntry(new ZipEntry("base/"+(n.equals("AndroidManifest.xml")?"manifest/":"")+n));
+    try(InputStream i=in.getInputStream(e)){copy(i,out);}
+   }
+   for(File d:dex.listFiles()){ out.putNextEntry(new ZipEntry("base/dex/"+d.getName())); Files.copy(d.toPath(),out); }
+  }
+  sign(raw,aab,false);
   return signed;
  }
 
- void sign(File in,File out) throws Exception {
+ void sign(File in,File out,boolean v2) throws Exception {
   KeyStore ks=KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
   if(!ks.containsAlias("sign")){
    KeyPairGenerator g=KeyPairGenerator.getInstance("RSA","AndroidKeyStore");
@@ -135,6 +170,6 @@ class Builder {
   }
   ApkSigner.SignerConfig s=new ApkSigner.SignerConfig.Builder("CERT",(PrivateKey)ks.getKey("sign",null),
    Collections.singletonList((X509Certificate)ks.getCertificate("sign"))).build();
-  new ApkSigner.Builder(Collections.singletonList(s)).setInputApk(in).setOutputApk(out).setMinSdkVersion(21).build().sign();
+  new ApkSigner.Builder(Collections.singletonList(s)).setInputApk(in).setOutputApk(out).setMinSdkVersion(21).setV2SigningEnabled(v2).setV3SigningEnabled(false).build().sign();
  }
 }

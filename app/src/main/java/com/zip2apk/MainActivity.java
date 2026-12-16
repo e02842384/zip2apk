@@ -13,7 +13,7 @@ import android.widget.*;
 import java.io.*;
 
 public class MainActivity extends Activity {
- TextView log; Button zip,folder,install,start; Uri result,source; int mode; ProgressBar bar; TextView percent;
+ TextView log; Button zip,folder,install,start,shareApk,shareAab; Uri aabUri; Uri result,source; int mode; ProgressBar bar; TextView percent;
  int dp(int v){return (int)(v*getResources().getDisplayMetrics().density);}
  GradientDrawable round(int fill){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(18));g.setStroke(dp(1),Color.WHITE);return g;}
  TextView text(LinearLayout p,String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,0,0,dp(12));p.addView(t);return t;}
@@ -26,8 +26,9 @@ public class MainActivity extends Activity {
   super.onCreate(s);
   LinearLayout p=new LinearLayout(this);p.setOrientation(1);p.setPadding(dp(24),dp(48),dp(24),dp(24));
   p.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+  ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.icon);logo.setBackground(round(Color.BLACK));logo.setPadding(dp(3),dp(3),dp(3),dp(3));p.addView(logo,new LinearLayout.LayoutParams(dp(72),dp(72)));
   text(p,"Zip2APK",34,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text(p,"حوّل مشروع أندرويد (Java + XML) إلى APK على موبايلك، من غير إنترنت",15,Color.LTGRAY);
+  text(p,"حوّل مشروع أندرويد (Java / Kotlin + XML) إلى APK و AAB على موبايلك، من غير إنترنت",15,Color.LTGRAY);
   zip=button(p,"اختيار ملف ZIP",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
   folder=button(p,"اختيار مجلد المشروع",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),2));
   start=button(p,"ابدأ التحويل",true,v->convert());start.setEnabled(false);start.setAlpha(0.4f);
@@ -39,7 +40,9 @@ public class MainActivity extends Activity {
   ld.setId(0,android.R.id.background);ld.setId(1,android.R.id.progress);bar.setProgressDrawable(ld);
   LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(14));bp.bottomMargin=dp(20);p.addView(bar,bp);
   install=button(p,"تثبيت التطبيق",true,v->startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(result,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
-  install.setVisibility(View.GONE);
+  shareApk=button(p,"مشاركة / حفظ APK",false,v->share(result));
+  shareAab=button(p,"مشاركة / حفظ AAB",false,v->share(aabUri));
+  results(View.GONE);
   log=text(p,"جاهز",13,Color.WHITE);log.setBackground(round(Color.BLACK));log.setPadding(dp(16),dp(16),dp(16),dp(16));log.setTextIsSelectable(true);
   ScrollView sv=new ScrollView(this);sv.setBackgroundColor(Color.BLACK);sv.addView(p);setContentView(sv);
  }
@@ -58,28 +61,36 @@ public class MainActivity extends Activity {
    }
   }
  }
+ void results(int v){install.setVisibility(v);shareApk.setVisibility(v);shareAab.setVisibility(v);}
+ void share(Uri u){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"مشاركة"));}
+ Uri save(File f,String name,String mime) throws IOException {
+  ContentValues v=new ContentValues();v.put(MediaStore.Downloads.DISPLAY_NAME,name);v.put(MediaStore.Downloads.MIME_TYPE,mime);
+  Uri u=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
+  try(OutputStream o=getContentResolver().openOutputStream(u);InputStream in=new FileInputStream(f)){Builder.copy(in,o);}
+  return u;
+ }
  @Override protected void onActivityResult(int req,int res,Intent data){
   if(res!=RESULT_OK||data==null)return;
-  source=data.getData();mode=req;progress(0);install.setVisibility(View.GONE);
+  source=data.getData();mode=req;progress(0);results(View.GONE);
   start.setEnabled(true);start.setAlpha(1f);
   log.setText("تم اختيار: "+Uri.decode(source.getLastPathSegment())+"\nدوس ابدأ التحويل");
  }
  void convert(){
   Uri u=source;int req=mode;progress(5);start.setEnabled(false);start.setAlpha(0.4f);
-  zip.setEnabled(false);folder.setEnabled(false);install.setVisibility(View.GONE);log.setText("بدأ البناء...");
+  zip.setEnabled(false);folder.setEnabled(false);results(View.GONE);log.setText("بدأ البناء...");
   new Thread(()->{
    File work=new File(getCacheDir(),"work");
    try{
     Builder.delete(work);File project=new File(work,"project");project.mkdirs();
     if(req==1) try(InputStream in=getContentResolver().openInputStream(u)){Builder.unzip(in,project);}
     else copyTree(u,DocumentsContract.getTreeDocumentId(u),project);
-    File apk=new Builder(this,this::say).build(project,work);
-    ContentValues v=new ContentValues();
-    v.put(MediaStore.Downloads.DISPLAY_NAME,"zip2apk-"+System.currentTimeMillis()+".apk");
-    v.put(MediaStore.Downloads.MIME_TYPE,"application/vnd.android.package-archive");
-    result=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
-    try(OutputStream o=getContentResolver().openOutputStream(result);InputStream in=new FileInputStream(apk)){Builder.copy(in,o);}
-    say("✓ تم! الملف في التنزيلات");runOnUiThread(()->install.setVisibility(View.VISIBLE));
+    Builder builder=new Builder(this,this::say);
+    File apk=builder.build(project,work);
+    Builder bd=builder;
+    String stamp="zip2apk-"+System.currentTimeMillis();
+    result=save(apk,stamp+".apk","application/vnd.android.package-archive");
+    aabUri=save(bd.aab,stamp+".aab","application/octet-stream");
+    say("✓ تم! الملفين في التنزيلات:\n"+stamp+".apk\n"+stamp+".aab");runOnUiThread(()->results(View.VISIBLE));
    }catch(Throwable e){say("✗ فشل: "+e.getMessage());}
    runOnUiThread(()->{zip.setEnabled(true);folder.setEnabled(true);start.setEnabled(true);start.setAlpha(1f);});
   }).start();

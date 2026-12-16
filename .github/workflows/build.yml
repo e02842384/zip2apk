@@ -15,6 +15,7 @@ jobs:
           mkdir -p app/src/main/assets app/src/main/jniLibs/{arm64-v8a,armeabi-v7a,x86_64}
           cp $ANDROID_HOME/platforms/android-34/android.jar app/src/main/assets/
           cp "$(find $ANDROID_HOME/build-tools -name core-lambda-stubs.jar | sort -V | tail -1)" app/src/main/assets/stubs.jar
+          curl -fL https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.7.20/kotlin-stdlib-1.7.20.jar -o app/src/main/assets/stdlib.jar
           B=https://github.com/ReVanced/aapt2/releases/download/v1.1.0
           curl -fL $B/aapt2-arm64-v8a -o app/src/main/jniLibs/arm64-v8a/libaapt2.so
           curl -fL $B/aapt2-armeabi-v7a -o app/src/main/jniLibs/armeabi-v7a/libaapt2.so
@@ -25,6 +26,7 @@ jobs:
           46d2244c3c574979ecae452c8a32e0a25ac0184bfe29a3d805821e36401ecdcb  app/src/main/jniLibs/x86_64/libaapt2.so
           EOF
           mkdir -p app/src/androidTest/assets && (cd samples && zip -qr ../app/src/androidTest/assets/calc.zip Calculator)
+          (cd samples && zip -qr ../app/src/androidTest/assets/kt.zip KotlinApp)
           echo "${{ secrets.KEYSTORE }}" | base64 -d > app/key.p12
           echo "KS_PASS=${{ secrets.KS_PASS }}" >> $GITHUB_ENV
       - run: javac -d /tmp/o samples/Calculator/app/src/main/java/com/test/calc/Calc.java samples/CalcTest.java && java -cp /tmp/o CalcTest
@@ -35,6 +37,10 @@ jobs:
       - name: Convert and install the calculator on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with: {api-level: 34, arch: x86_64, script: gradle connectedDebugAndroidTest}
+      - name: Validate the AAB with bundletool
+        run: |
+          curl -fL https://github.com/google/bundletool/releases/download/1.15.6/bundletool-all-1.15.6.jar -o bt.jar
+          F=$(find app/build -name '*.aab' | head -1); java -jar bt.jar validate --bundle="$F" && java -jar bt.jar build-apks --bundle="$F" --output=out.apks
       - run: gradle assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk Zip2APK.apk
       - env: {GH_TOKEN: '${{ github.token }}'}
