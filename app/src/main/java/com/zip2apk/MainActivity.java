@@ -13,7 +13,7 @@ import android.widget.*;
 import java.io.*;
 
 public class MainActivity extends Activity {
- TextView log; Button zip,folder,install,start,shareApk,shareAab; Uri aabUri; Uri result,source; int mode; ProgressBar bar; TextView percent;
+ EditText name; Bitmap icon; TextView log; Button zip,folder,install,start,shareApk,shareAab; Uri aabUri; Uri result,source; int mode; ProgressBar bar; TextView percent;
  int dp(int v){return (int)(v*getResources().getDisplayMetrics().density);}
  GradientDrawable round(int fill){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(18));g.setStroke(dp(1),Color.WHITE);return g;}
  TextView text(LinearLayout p,String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,0,0,dp(12));p.addView(t);return t;}
@@ -28,8 +28,12 @@ public class MainActivity extends Activity {
   p.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
   ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.icon);logo.setBackground(round(Color.BLACK));logo.setPadding(dp(3),dp(3),dp(3),dp(3));p.addView(logo,new LinearLayout.LayoutParams(dp(72),dp(72)));
   text(p,"Zip2APK",34,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text(p,"حوّل مشروع أندرويد (Java + XML) إلى APK و AAB على موبايلك، من غير إنترنت",15,Color.LTGRAY);
-  zip=button(p,"اختيار ملف ZIP",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
+  text(p,"حوّل مشروع أندرويد (Java + XML) أو موقع HTML إلى APK و AAB على موبايلك، من غير إنترنت",15,Color.LTGRAY);
+  name=new EditText(this);name.setHint("اسم التطبيق (لمواقع HTML)");name.setTextColor(Color.WHITE);name.setHintTextColor(Color.GRAY);name.setSingleLine();
+  name.setBackground(round(Color.BLACK));name.setPadding(dp(16),dp(16),dp(16),dp(16));
+  LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2);np.bottomMargin=dp(12);p.addView(name,np);
+  button(p,"اختيار أيقونة (لمواقع HTML)",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),3));
+  zip=button(p,"اختيار ملف ZIP أو HTML",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
   folder=button(p,"اختيار مجلد المشروع",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),2));
   start=button(p,"ابدأ التحويل",true,v->convert());start.setEnabled(false);start.setAlpha(0.4f);
   percent=text(p,"0%",44,Color.WHITE);percent.setGravity(Gravity.CENTER);percent.setTypeface(Typeface.DEFAULT_BOLD);
@@ -71,23 +75,39 @@ public class MainActivity extends Activity {
  }
  @Override protected void onActivityResult(int req,int res,Intent data){
   if(res!=RESULT_OK||data==null)return;
+  if(req==3){
+   try(InputStream in=getContentResolver().openInputStream(data.getData())){
+    BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=4;
+    byte[] b;try(ByteArrayOutputStream bo=new ByteArrayOutputStream()){Builder.copy(in,bo);b=bo.toByteArray();}
+    o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(b,0,b.length,o);
+    o.inSampleSize=Math.max(1,Math.min(o.outWidth,o.outHeight)/192);o.inJustDecodeBounds=false;
+    icon=BitmapFactory.decodeByteArray(b,0,b.length,o);
+    log.setText(icon==null?"الصورة دي مش مدعومة":"تم اختيار الأيقونة");
+   }catch(IOException e){log.setText("مقدرتش أقرا الصورة");}
+   return;
+  }
   source=data.getData();mode=req;progress(0);results(View.GONE);
   start.setEnabled(true);start.setAlpha(1f);
   log.setText("تم اختيار: "+Uri.decode(source.getLastPathSegment())+"\nدوس ابدأ التحويل");
  }
  void convert(){
-  Uri u=source;int req=mode;progress(5);start.setEnabled(false);start.setAlpha(0.4f);
+  Uri u=source;int req=mode;String appName=name.getText().toString().trim();progress(5);start.setEnabled(false);start.setAlpha(0.4f);
   zip.setEnabled(false);folder.setEnabled(false);results(View.GONE);log.setText("بدأ البناء...");
   new Thread(()->{
    File work=new File(getCacheDir(),"work");
    try{
     Builder.delete(work);File project=new File(work,"project");project.mkdirs();
-    if(req==1) try(InputStream in=getContentResolver().openInputStream(u)){Builder.unzip(in,project);}
+    if(req==1) try(BufferedInputStream in=new BufferedInputStream(getContentResolver().openInputStream(u))){
+     in.mark(4);boolean isZip=in.read()=='P'&&in.read()=='K';in.reset();
+     if(isZip) Builder.unzip(in,project);
+     else try(OutputStream o=new FileOutputStream(new File(project,"index.html"))){Builder.copy(in,o);}
+    }
     else copyTree(u,DocumentsContract.getTreeDocumentId(u),project);
     Builder builder=new Builder(this,this::say);
-    File apk=builder.build(project,work);
+    File root=Builder.findMain(project)!=null?project:WebProject.make(project,appName,icon,new File(work,"web"));
+    File apk=builder.build(root,work);
     Builder bd=builder;
-    String stamp="zip2apk-"+System.currentTimeMillis();
+    String stamp=(appName.isEmpty()?"zip2apk":appName.replaceAll("[^\\p{L}\\p{N} _-]","_"))+"-"+System.currentTimeMillis();
     result=save(apk,stamp+".apk","application/vnd.android.package-archive");
     aabUri=save(bd.aab,stamp+".aab","application/octet-stream");
     say("✓ تم! الملفين في التنزيلات:\n"+stamp+".apk\n"+stamp+".aab");runOnUiThread(()->results(View.VISIBLE));

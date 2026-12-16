@@ -10,15 +10,20 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class BuildTest {
  @Test public void calculator() throws Exception { run("calc.zip"); }
+ @Test public void website() throws Exception { run(null); }
  void run(String zip) throws Exception {
   android.app.Instrumentation i=InstrumentationRegistry.getInstrumentation();
   File work=new File(i.getTargetContext().getCacheDir(),"t"), project=new File(work,"project");
   Builder.delete(work); project.mkdirs();
-  try(InputStream in=i.getContext().getAssets().open(zip)){Builder.unzip(in,project);}
+  if(zip!=null) try(InputStream in=i.getContext().getAssets().open(zip)){Builder.unzip(in,project);}
+  else {
+   WebProject.write(new File(project,"site/index.html"),"<h1>ok</h1>");
+   project=WebProject.make(project,"تجربة & \"Web\"",android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888),new File(work,"web"));
+  }
   File apk;
   Builder b=new Builder(i.getTargetContext(),System.out::println); apk=b.build(project,work);
   String dir=InstrumentationRegistry.getArguments().getString("additionalTestOutputDir");
-  if(dir!=null) Files.copy(b.aab.toPath(),new File(dir,zip+".aab").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+  if(dir!=null) Files.copy(b.aab.toPath(),new File(dir,(zip==null?"web":zip)+".aab").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
   ParcelFileDescriptor[] p=i.getUiAutomation().executeShellCommandRw("pm install -S "+apk.length());
   try(OutputStream o=new ParcelFileDescriptor.AutoCloseOutputStream(p[1])){Files.copy(apk.toPath(),o);}
   ByteArrayOutputStream r=new ByteArrayOutputStream();
