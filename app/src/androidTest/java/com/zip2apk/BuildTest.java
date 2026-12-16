@@ -15,7 +15,12 @@ public class BuildTest {
   android.app.Instrumentation i=InstrumentationRegistry.getInstrumentation();
   String dir=InstrumentationRegistry.getArguments().getString("additionalTestOutputDir");
   try(androidx.test.core.app.ActivityScenario<MainActivity> s=androidx.test.core.app.ActivityScenario.launch(MainActivity.class)){
+   File f=new File(i.getTargetContext().getCacheDir(),"f"); f.createNewFile();
+   s.onActivity(a->{try{File d=a.keep(f,f,"Demo-1");a.showProjects();a.load(d);}catch(IOException e){throw new AssertionError(e);}});
    Thread.sleep(3000);
+   s.recreate();
+   s.onActivity(a->{Assert.assertTrue(new File(a.store(),"Demo-1/app.apk").exists());a.scroll.post(()->a.scroll.fullScroll(android.view.View.FOCUS_DOWN));});
+   Thread.sleep(2000);
    try(OutputStream o=new FileOutputStream(new File(dir,"screen.png"))){i.getUiAutomation().takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,o);}
   }
  }

@@ -15,7 +15,7 @@ import java.io.*;
 public class MainActivity extends Activity {
  static final int BG=0xFF0F1226,CARD=0xFF1A1F3D,LINE=0xFF30376A,VIOLET=0xFF7C5CFF,TEAL=0xFF22D3B6,MUTED=0xFFA6ADD6;
  EditText name; Bitmap icon; Uri source,apkUri,aabUri; int mode; boolean busy; File apk,aab; String stamp;
- TextView fileInfo,iconInfo,status,percent; ImageView preview; ProgressBar bar; Button start; LinearLayout results;
+ TextView fileInfo,iconInfo,status,percent; ImageView preview; ProgressBar bar; Button start; LinearLayout results,projects; ScrollView scroll;
 
  int dp(int v){return (int)(v*getResources().getDisplayMetrics().density);}
  GradientDrawable shape(int fill,int stroke){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(18));if(stroke!=0)g.setStroke(dp(1),stroke);return g;}
@@ -69,7 +69,35 @@ public class MainActivity extends Activity {
   button(m,"مشاركة AAB",shape(CARD,TEAL),v->open(true,2));
   results.setVisibility(View.GONE);
 
-  ScrollView sv=new ScrollView(this);sv.setBackgroundColor(BG);sv.addView(p);setContentView(sv);
+  projects=card(p,"مشاريعي");showProjects();
+  scroll=new ScrollView(this);scroll.setBackgroundColor(BG);scroll.addView(p);setContentView(scroll);
+ }
+ File store(){File d=new File(getFilesDir(),"projects");d.mkdirs();return d;}
+ /** Copies a finished build into private storage so it survives restarts and cache cleanup. */
+ File keep(File a,File b,String id) throws IOException {
+  File d=new File(store(),id);d.mkdirs();
+  java.nio.file.Files.copy(a.toPath(),new File(d,"app.apk").toPath());
+  java.nio.file.Files.copy(b.toPath(),new File(d,"app.aab").toPath());
+  return d;
+ }
+ void load(File d){
+  apk=new File(d,"app.apk");aab=new File(d,"app.aab");stamp=d.getName();apkUri=aabUri=null;
+  progress(100);status.setText("✓ جاهز: "+title(d));results.setVisibility(View.VISIBLE);
+  results.post(()->scroll.smoothScrollTo(0,results.getTop()));
+ }
+ String title(File d){return d.getName().replaceFirst("-\\d+$","");}
+ void showProjects(){
+  while(projects.getChildCount()>1)projects.removeViewAt(1);
+  File[] all=store().listFiles();
+  if(all==null||all.length==0){text(projects,"لسه ما حفظتش أي مشروع",14,MUTED);return;}
+  java.util.Arrays.sort(all,(x,y)->Long.compare(y.lastModified(),x.lastModified()));
+  for(File d:all){
+   text(projects,title(d)+"  •  "+new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm",java.util.Locale.US).format(d.lastModified()),15,Color.WHITE);
+   button(projects,"فتح",shape(VIOLET,0),v->{if(!busy)load(d);});
+   button(projects,"حذف",shape(CARD,0xFFE5567A),v->{if(!busy)new android.app.AlertDialog.Builder(this).setMessage("تحذف "+title(d)+"؟")
+     .setPositiveButton("حذف",(x,y)->{Builder.delete(d);if(d.getName().equals(stamp))results.setVisibility(View.GONE);showProjects();})
+     .setNegativeButton("إلغاء",null).show();});
+  }
  }
  void ready(boolean on){start.setEnabled(on);start.setAlpha(on?1f:0.4f);}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
@@ -130,11 +158,10 @@ public class MainActivity extends Activity {
     File root=Builder.findMain(project)!=null?project:WebProject.make(project,appName,picture,new File(work,"web"));
     Builder builder=new Builder(this,this::say);
     File built=builder.build(root,work);
-    runOnUiThread(()->{
-     apk=built;aab=builder.aab;apkUri=aabUri=null;
-     stamp=(appName.isEmpty()?"zip2apk":appName.replaceAll("[^\\p{L}\\p{N} _-]","_"))+"-"+System.currentTimeMillis();
-     progress(100);status.setText("✓ التطبيق جاهز");results.setVisibility(View.VISIBLE);
-    });
+    String id=(appName.isEmpty()?"zip2apk":appName.replaceAll("[^\\p{L}\\p{N} _-]","_"))+"-"+System.currentTimeMillis();
+    File saved=keep(built,builder.aab,id);
+    Builder.delete(work);
+    runOnUiThread(()->{showProjects();load(saved);});
    }catch(Throwable e){runOnUiThread(()->status.setText("✗ فشل: "+e.getMessage()));}
    runOnUiThread(()->{busy=false;ready(true);});
   }).start();
@@ -145,7 +172,7 @@ public class MainActivity extends Activity {
     new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE},null,null,null)){
    while(c.moveToNext()){
     String n=c.getString(1);File f=new File(dir,n);
-    if(n.contains("/")||n.equals("..")||n.equals("build")||n.startsWith("."))continue;
+    if(n.contains("/")||n.equals("..")||(n.equals("build")&&(new File(dir,"build.gradle").exists()||new File(dir,"build.gradle.kts").exists()))||n.startsWith("."))continue;
     if(Document.MIME_TYPE_DIR.equals(c.getString(2)))copyTree(tree,c.getString(0),f);
     else try(InputStream in=getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)));OutputStream o=new FileOutputStream(f)){Builder.copy(in,o);}
    }
