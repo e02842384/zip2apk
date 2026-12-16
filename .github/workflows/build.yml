@@ -1,0 +1,27 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions: {contents: write}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Fetch android.jar and aapt2
+        run: |
+          mkdir -p app/src/main/assets app/src/main/jniLibs/{arm64-v8a,armeabi-v7a}
+          cp $ANDROID_HOME/platforms/android-34/android.jar app/src/main/assets/
+          B=https://github.com/ReVanced/aapt2/releases/download/v1.1.0
+          curl -fL $B/aapt2-arm64-v8a -o app/src/main/jniLibs/arm64-v8a/libaapt2.so
+          curl -fL $B/aapt2-armeabi-v7a -o app/src/main/jniLibs/armeabi-v7a/libaapt2.so
+          sha256sum -c <<EOF
+          7e5ae2e1f62fc24cab14072555ffd0a1a7e1ce27e82cc1008967b835b6d8df5b  app/src/main/jniLibs/arm64-v8a/libaapt2.so
+          466124dc6a412c39cb970a12ccaf2df054abf6f6e63e78690cd7b6e53263bd86  app/src/main/jniLibs/armeabi-v7a/libaapt2.so
+          EOF
+      - run: gradle assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Zip2APK.apk
+      - env: {GH_TOKEN: '${{ github.token }}'}
+        run: gh release create v1.0.${{ github.run_number }} Zip2APK.apk --title "Zip2APK 1.0.${{ github.run_number }}" --notes "APK"
