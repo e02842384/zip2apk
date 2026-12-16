@@ -108,10 +108,15 @@ class Builder {
   log.accept("٤/٤ التجميع والتوقيع");
   File unsigned=new File(work,"unsigned.apk"), signed=new File(work,"app.apk");
   try(ZipFile in=new ZipFile(apk); ZipOutputStream out=new ZipOutputStream(new FileOutputStream(unsigned))){
+   // resources.arsc goes first and uncompressed: its data starts at byte 44, which is 4-byte aligned
+   ByteArrayOutputStream table=new ByteArrayOutputStream();
+   try(InputStream i=in.getInputStream(in.getEntry("resources.arsc"))){copy(i,table);}
+   byte[] t=table.toByteArray(); CRC32 crc=new CRC32(); crc.update(t);
+   ZipEntry a=new ZipEntry("resources.arsc"); a.setMethod(ZipEntry.STORED); a.setSize(t.length); a.setCrc(crc.getValue());
+   out.putNextEntry(a); out.write(t); out.closeEntry();
    for(ZipEntry e:Collections.list(in.entries())){
-    ZipEntry n=new ZipEntry(e.getName());
-    if(e.getMethod()==ZipEntry.STORED){n.setMethod(ZipEntry.STORED);n.setSize(e.getSize());n.setCrc(e.getCrc());}
-    out.putNextEntry(n); try(InputStream i=in.getInputStream(e)){copy(i,out);} out.closeEntry();
+    if(e.getName().equals("resources.arsc")) continue;
+    out.putNextEntry(new ZipEntry(e.getName())); try(InputStream i=in.getInputStream(e)){copy(i,out);} out.closeEntry();
    }
    for(File d:dex.listFiles()){ out.putNextEntry(new ZipEntry(d.getName())); Files.copy(d.toPath(),out); out.closeEntry(); }
   }
