@@ -42,7 +42,7 @@ jobs:
       - run: gradle assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk Zip2APK.apk
       - env: {GH_TOKEN: '${{ github.token }}'}
-        run: gh release create v1.0.${{ github.run_number }} Zip2APK.apk --title "Zip2APK 1.0.${{ github.run_number }}" --notes "APK"
+        run: gh release create v1.0.${{ github.run_number }} Zip2APK.apk $(find app/build -name screen.png | head -1) --title "Zip2APK 1.0.${{ github.run_number }}" --notes "APK"
       - if: failure()
         run: |
           M=$(cat app/build/outputs/androidTest-results/connected/*/*.xml app/build/outputs/androidTest-results/connected/*.xml 2>/dev/null | grep -A25 '<failure' | head -c 3000)

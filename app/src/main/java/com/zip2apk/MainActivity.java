@@ -1,118 +1,154 @@
 package com.zip2apk;
 import android.app.Activity;
 import android.content.*;
+import android.database.Cursor;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.*;
 import android.net.Uri;
 import android.os.*;
+import android.provider.*;
 import android.provider.DocumentsContract.Document;
-import android.provider.DocumentsContract;
-import android.provider.MediaStore;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
 
 public class MainActivity extends Activity {
- EditText name; Bitmap icon; TextView log; Button zip,folder,install,start,shareApk,shareAab; Uri aabUri; Uri result,source; int mode; ProgressBar bar; TextView percent;
+ static final int BG=0xFF0F1226,CARD=0xFF1A1F3D,LINE=0xFF30376A,VIOLET=0xFF7C5CFF,TEAL=0xFF22D3B6,MUTED=0xFFA6ADD6;
+ EditText name; Bitmap icon; Uri source,apkUri,aabUri; int mode; boolean busy; File apk,aab; String stamp;
+ TextView fileInfo,iconInfo,status,percent; ImageView preview; ProgressBar bar; Button start; LinearLayout results;
+
  int dp(int v){return (int)(v*getResources().getDisplayMetrics().density);}
- GradientDrawable round(int fill){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(18));g.setStroke(dp(1),Color.WHITE);return g;}
- TextView text(LinearLayout p,String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,0,0,dp(12));p.addView(t);return t;}
- Button button(LinearLayout p,String s,boolean solid,View.OnClickListener l){
-  Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(16);b.setStateListAnimator(null);
-  b.setTextColor(solid?Color.BLACK:Color.WHITE);b.setBackground(round(solid?Color.WHITE:Color.BLACK));b.setOnClickListener(l);
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(56));lp.bottomMargin=dp(12);p.addView(b,lp);return b;
+ GradientDrawable shape(int fill,int stroke){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(18));if(stroke!=0)g.setStroke(dp(1),stroke);return g;}
+ GradientDrawable gradient(){GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{VIOLET,0xFF2F80ED,TEAL});g.setCornerRadius(dp(22));return g;}
+ LinearLayout.LayoutParams lp(int w,int h){LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(w,h);l.topMargin=dp(10);return l;}
+ LinearLayout card(LinearLayout p,String title){
+  LinearLayout c=new LinearLayout(this);c.setOrientation(LinearLayout.VERTICAL);c.setBackground(shape(CARD,LINE));c.setPadding(dp(16),dp(14),dp(16),dp(16));
+  text(c,title,17,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);p.addView(c,lp(-1,-2));return c;
  }
+ TextView text(LinearLayout p,String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);p.addView(t,lp(-1,-2));return t;}
+ Button button(LinearLayout p,String s,Drawable bg,View.OnClickListener l){
+  Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(Color.WHITE);b.setStateListAnimator(null);b.setBackground(bg);b.setOnClickListener(l);
+  p.addView(b,lp(-1,dp(52)));return b;
+ }
+ void pick(String type,int req){
+  if(busy)return;
+  startActivityForResult(req==2?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type),req);
+ }
+
  @Override protected void onCreate(Bundle s){
   super.onCreate(s);
-  LinearLayout p=new LinearLayout(this);p.setOrientation(1);p.setPadding(dp(24),dp(48),dp(24),dp(24));
-  p.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-  ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.icon);logo.setBackground(round(Color.BLACK));logo.setPadding(dp(3),dp(3),dp(3),dp(3));p.addView(logo,new LinearLayout.LayoutParams(dp(72),dp(72)));
-  text(p,"Zip2APK",34,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
-  text(p,"حوّل مشروع أندرويد (Java + XML) أو موقع HTML إلى APK و AAB على موبايلك، من غير إنترنت",15,Color.LTGRAY);
-  name=new EditText(this);name.setHint("اسم التطبيق (لمواقع HTML)");name.setTextColor(Color.WHITE);name.setHintTextColor(Color.GRAY);name.setSingleLine();
-  name.setBackground(round(Color.BLACK));name.setPadding(dp(16),dp(16),dp(16),dp(16));
-  LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2);np.bottomMargin=dp(12);p.addView(name,np);
-  button(p,"اختيار أيقونة (لمواقع HTML)",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),3));
-  zip=button(p,"اختيار ملف ZIP أو HTML",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
-  folder=button(p,"اختيار مجلد المشروع",false,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),2));
-  start=button(p,"ابدأ التحويل",true,v->convert());start.setEnabled(false);start.setAlpha(0.4f);
-  percent=text(p,"0%",44,Color.WHITE);percent.setGravity(Gravity.CENTER);percent.setTypeface(Typeface.DEFAULT_BOLD);
-  bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-  GradientDrawable fill=new GradientDrawable();fill.setColor(Color.WHITE);fill.setCornerRadius(dp(8));
-  GradientDrawable track=new GradientDrawable();track.setColor(0xFF262626);track.setCornerRadius(dp(8));
-  android.graphics.drawable.LayerDrawable ld=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{track,new android.graphics.drawable.ClipDrawable(fill,Gravity.LEFT,1)});
-  ld.setId(0,android.R.id.background);ld.setId(1,android.R.id.progress);bar.setProgressDrawable(ld);
-  LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(14));bp.bottomMargin=dp(20);p.addView(bar,bp);
-  install=button(p,"تثبيت التطبيق",true,v->startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(result,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
-  shareApk=button(p,"مشاركة / حفظ APK",false,v->share(result));
-  shareAab=button(p,"مشاركة / حفظ AAB",false,v->share(aabUri));
-  results(View.GONE);
-  log=text(p,"جاهز",13,Color.WHITE);log.setBackground(round(Color.BLACK));log.setPadding(dp(16),dp(16),dp(16),dp(16));log.setTextIsSelectable(true);
-  ScrollView sv=new ScrollView(this);sv.setBackgroundColor(Color.BLACK);sv.addView(p);setContentView(sv);
+  getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+  LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);p.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);p.setPadding(dp(18),dp(14),dp(18),dp(28));
+  LinearLayout head=new LinearLayout(this);head.setOrientation(LinearLayout.VERTICAL);head.setBackground(gradient());head.setPadding(dp(20),dp(12),dp(20),dp(20));p.addView(head,lp(-1,-2));
+  text(head,"Zip2APK",32,Color.WHITE).setTypeface(Typeface.DEFAULT_BOLD);
+  text(head,"حوّل مشروعك أو موقعك لتطبيق أندرويد",15,Color.WHITE);
+
+  LinearLayout a=card(p,"١. المشروع");
+  fileInfo=text(a,"لسه ما اخترتش مشروع",14,MUTED);
+  button(a,"ملف ZIP أو HTML",shape(VIOLET,0),v->pick("*/*",1));
+  button(a,"مجلد المشروع",shape(CARD,VIOLET),v->pick(null,2));
+
+  LinearLayout b=card(p,"٢. الاسم والأيقونة (لمواقع HTML)");
+  name=new EditText(this);name.setHint("اسم التطبيق");name.setSingleLine();name.setTextColor(Color.WHITE);name.setHintTextColor(MUTED);name.setBackground(shape(BG,LINE));name.setPadding(dp(16),dp(14),dp(16),dp(14));b.addView(name,lp(-1,-2));
+  preview=new ImageView(this);preview.setVisibility(View.GONE);b.addView(preview,lp(dp(72),dp(72)));
+  iconInfo=text(b,"لسه ما اخترتش صورة",14,MUTED);
+  button(b,"اختيار صورة الأيقونة",shape(CARD,VIOLET),v->pick("image/*",3));
+
+  start=button(p,"ابدأ التحويل",gradient(),v->convert());ready(false);
+  percent=text(p,"0%",30,TEAL);percent.setGravity(Gravity.CENTER);
+  bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));p.addView(bar,lp(-1,dp(12)));
+  status=text(p,"اختار مشروع عشان تبدأ",13,MUTED);status.setTextIsSelectable(true);
+
+  results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);p.addView(results,lp(-1,-2));
+  LinearLayout k=card(results,"ملف APK");
+  button(k,"تثبيت",shape(VIOLET,0),v->open(false,0));
+  button(k,"تنزيل APK",shape(0xFF0E8F7E,0),v->open(false,1));
+  button(k,"مشاركة APK",shape(CARD,TEAL),v->open(false,2));
+  LinearLayout m=card(results,"ملف AAB (للنشر على المتجر)");
+  button(m,"تنزيل AAB",shape(0xFF0E8F7E,0),v->open(true,1));
+  button(m,"مشاركة AAB",shape(CARD,TEAL),v->open(true,2));
+  results.setVisibility(View.GONE);
+
+  ScrollView sv=new ScrollView(this);sv.setBackgroundColor(BG);sv.addView(p);setContentView(sv);
  }
- void progress(int n){bar.setProgress(n,true);percent.setText(n+"%");}
- void say(String s){runOnUiThread(()->{log.append("\n"+s);
-  int i="١٢٣٤✓".indexOf(s.charAt(0));if(i>=0)progress(new int[]{25,45,65,85,100}[i]);});}
- void copyTree(Uri tree,String id,File dir) throws Exception {
-  dir.mkdirs();
-  try(android.database.Cursor c=getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree,id),
-    new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE},null,null,null)){
-   while(c.moveToNext()){
-    String name=c.getString(1); File f=new File(dir,name);
-    if(name.contains("/")||name.equals("..")||name.equals("build")||name.startsWith(".")) continue;
-    if(Document.MIME_TYPE_DIR.equals(c.getString(2))) copyTree(tree,c.getString(0),f);
-    else try(InputStream in=getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)));OutputStream o=new FileOutputStream(f)){Builder.copy(in,o);}
-   }
-  }
+ void ready(boolean on){start.setEnabled(on);start.setAlpha(on?1f:0.4f);}
+ void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+
+ /** action: 0 install, 1 download, 2 share. Each file is copied to Downloads once. */
+ void open(boolean bundle,int action){
+  try{
+   String type=bundle?"application/octet-stream":"application/vnd.android.package-archive";
+   Uri u=bundle?aabUri:apkUri;
+   if(u==null){u=save(bundle?aab:apk,stamp+(bundle?".aab":".apk"),type);if(bundle)aabUri=u;else apkUri=u;}
+   if(action==1)toast("✓ اتحفظ في التنزيلات: "+stamp+(bundle?".aab":".apk"));
+   else if(action==0)startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+   else startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"مشاركة"));
+  }catch(Exception e){toast("حصل خطأ: "+e.getMessage());}
  }
- void results(int v){install.setVisibility(v);shareApk.setVisibility(v);shareAab.setVisibility(v);}
- void share(Uri u){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"مشاركة"));}
- Uri save(File f,String name,String mime) throws IOException {
-  ContentValues v=new ContentValues();v.put(MediaStore.Downloads.DISPLAY_NAME,name);v.put(MediaStore.Downloads.MIME_TYPE,mime);
+ Uri save(File f,String file,String mime) throws IOException {
+  ContentValues v=new ContentValues();v.put(MediaStore.Downloads.DISPLAY_NAME,file);v.put(MediaStore.Downloads.MIME_TYPE,mime);
   Uri u=getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
   try(OutputStream o=getContentResolver().openOutputStream(u);InputStream in=new FileInputStream(f)){Builder.copy(in,o);}
   return u;
  }
+ String displayName(Uri u){
+  try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception e){}
+  return String.valueOf(u.getLastPathSegment());
+ }
  @Override protected void onActivityResult(int req,int res,Intent data){
   if(res!=RESULT_OK||data==null)return;
+  Uri u=data.getData();
   if(req==3){
-   try(InputStream in=getContentResolver().openInputStream(data.getData())){
-    BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=4;
-    byte[] b;try(ByteArrayOutputStream bo=new ByteArrayOutputStream()){Builder.copy(in,bo);b=bo.toByteArray();}
-    o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(b,0,b.length,o);
-    o.inSampleSize=Math.max(1,Math.min(o.outWidth,o.outHeight)/192);o.inJustDecodeBounds=false;
-    icon=BitmapFactory.decodeByteArray(b,0,b.length,o);
-    log.setText(icon==null?"الصورة دي مش مدعومة":"تم اختيار الأيقونة");
-   }catch(IOException e){log.setText("مقدرتش أقرا الصورة");}
+   try{
+    icon=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),u),(d,info,src)->{d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);d.setTargetSize(192,192);});
+    preview.setImageBitmap(icon);preview.setVisibility(View.VISIBLE);
+    iconInfo.setText("✓ اخترت صورة: "+displayName(u));iconInfo.setTextColor(TEAL);toast("تم اختيار الصورة");
+   }catch(IOException e){toast("الصورة دي مش مدعومة");}
    return;
   }
-  source=data.getData();mode=req;progress(0);results(View.GONE);
-  start.setEnabled(true);start.setAlpha(1f);
-  log.setText("تم اختيار: "+Uri.decode(source.getLastPathSegment())+"\nدوس ابدأ التحويل");
+  source=u;mode=req;
+  String label=req==1?"✓ اخترت ملف: "+displayName(u):"✓ اخترت مجلد: "+DocumentsContract.getTreeDocumentId(u);
+  fileInfo.setText(label);fileInfo.setTextColor(TEAL);toast("تم اختيار المشروع");
+  results.setVisibility(View.GONE);progress(0);status.setText("جاهز، دوس ابدأ التحويل");ready(true);
  }
+ void progress(int n){bar.setProgress(n,true);percent.setText(n+"%");}
+ void say(String s){runOnUiThread(()->{status.setText(s);int i="١٢٣٤".indexOf(s.charAt(0));if(i>=0)progress(new int[]{25,45,65,85}[i]);});}
+
  void convert(){
-  Uri u=source;int req=mode;String appName=name.getText().toString().trim();progress(5);start.setEnabled(false);start.setAlpha(0.4f);
-  zip.setEnabled(false);folder.setEnabled(false);results(View.GONE);log.setText("بدأ البناء...");
+  Uri u=source;int req=mode;String appName=name.getText().toString().trim();Bitmap picture=icon;
+  busy=true;ready(false);results.setVisibility(View.GONE);progress(5);status.setText("بدأ البناء...");
   new Thread(()->{
    File work=new File(getCacheDir(),"work");
    try{
     Builder.delete(work);File project=new File(work,"project");project.mkdirs();
     if(req==1) try(BufferedInputStream in=new BufferedInputStream(getContentResolver().openInputStream(u))){
      in.mark(4);boolean isZip=in.read()=='P'&&in.read()=='K';in.reset();
-     if(isZip) Builder.unzip(in,project);
+     if(isZip)Builder.unzip(in,project);
      else try(OutputStream o=new FileOutputStream(new File(project,"index.html"))){Builder.copy(in,o);}
     }
     else copyTree(u,DocumentsContract.getTreeDocumentId(u),project);
+    File root=Builder.findMain(project)!=null?project:WebProject.make(project,appName,picture,new File(work,"web"));
     Builder builder=new Builder(this,this::say);
-    File root=Builder.findMain(project)!=null?project:WebProject.make(project,appName,icon,new File(work,"web"));
-    File apk=builder.build(root,work);
-    Builder bd=builder;
-    String stamp=(appName.isEmpty()?"zip2apk":appName.replaceAll("[^\\p{L}\\p{N} _-]","_"))+"-"+System.currentTimeMillis();
-    result=save(apk,stamp+".apk","application/vnd.android.package-archive");
-    aabUri=save(bd.aab,stamp+".aab","application/octet-stream");
-    say("✓ تم! الملفين في التنزيلات:\n"+stamp+".apk\n"+stamp+".aab");runOnUiThread(()->results(View.VISIBLE));
-   }catch(Throwable e){say("✗ فشل: "+e.getMessage());}
-   runOnUiThread(()->{zip.setEnabled(true);folder.setEnabled(true);start.setEnabled(true);start.setAlpha(1f);});
+    File built=builder.build(root,work);
+    runOnUiThread(()->{
+     apk=built;aab=builder.aab;apkUri=aabUri=null;
+     stamp=(appName.isEmpty()?"zip2apk":appName.replaceAll("[^\\p{L}\\p{N} _-]","_"))+"-"+System.currentTimeMillis();
+     progress(100);status.setText("✓ التطبيق جاهز");results.setVisibility(View.VISIBLE);
+    });
+   }catch(Throwable e){runOnUiThread(()->status.setText("✗ فشل: "+e.getMessage()));}
+   runOnUiThread(()->{busy=false;ready(true);});
   }).start();
+ }
+ void copyTree(Uri tree,String id,File dir) throws Exception {
+  dir.mkdirs();
+  try(Cursor c=getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree,id),
+    new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE},null,null,null)){
+   while(c.moveToNext()){
+    String n=c.getString(1);File f=new File(dir,n);
+    if(n.contains("/")||n.equals("..")||n.equals("build")||n.startsWith("."))continue;
+    if(Document.MIME_TYPE_DIR.equals(c.getString(2)))copyTree(tree,c.getString(0),f);
+    else try(InputStream in=getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)));OutputStream o=new FileOutputStream(f)){Builder.copy(in,o);}
+   }
+  }
  }
 }

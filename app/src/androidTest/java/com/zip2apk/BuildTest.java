@@ -11,6 +11,14 @@ import org.junit.runner.RunWith;
 public class BuildTest {
  @Test public void calculator() throws Exception { run("calc.zip"); }
  @Test public void website() throws Exception { run(null); }
+ @Test public void screenshot() throws Exception {
+  android.app.Instrumentation i=InstrumentationRegistry.getInstrumentation();
+  String dir=InstrumentationRegistry.getArguments().getString("additionalTestOutputDir");
+  try(androidx.test.core.app.ActivityScenario<MainActivity> s=androidx.test.core.app.ActivityScenario.launch(MainActivity.class)){
+   Thread.sleep(3000);
+   try(OutputStream o=new FileOutputStream(new File(dir,"screen.png"))){i.getUiAutomation().takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,o);}
+  }
+ }
  void run(String zip) throws Exception {
   android.app.Instrumentation i=InstrumentationRegistry.getInstrumentation();
   File work=new File(i.getTargetContext().getCacheDir(),"t"), project=new File(work,"project");
