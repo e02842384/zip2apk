@@ -36,7 +36,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Convert and install the calculator on an emulator
         uses: reactivecircus/android-emulator-runner@v2
-        with: {api-level: 34, arch: x86_64, script: gradle connectedDebugAndroidTest}
+        with: {api-level: 34, arch: x86_64, script: 'bash -c "gradle connectedDebugAndroidTest > g.log 2>&1"'}
       - name: Validate the AAB with bundletool
         run: |
           curl -fL https://github.com/google/bundletool/releases/download/1.15.6/bundletool-all-1.15.6.jar -o bt.jar
@@ -49,3 +49,5 @@ jobs:
         run: |
           M=$(cat app/build/outputs/androidTest-results/connected/*/*.xml app/build/outputs/androidTest-results/connected/*.xml 2>/dev/null | grep -A25 '<failure' | head -c 3000)
           echo "::error::${M//$'\n'/%0A}"
+          E=$(grep -hE -A8 "^e:|error:|What went wrong|Exception|FAIL|Test run failed" g.log app/build/outputs/androidTest-results/connected/*/*.xml | head -c 3500)
+          echo "::error::${E//$'\n'/%0A}"
